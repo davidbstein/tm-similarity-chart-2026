@@ -157,9 +157,18 @@ html, body {
 
       r.onload = () => {
         progressDiv.remove()
+        if (r.status !== 200) {
+          console.log("loaded");
+          reject(new Error(`HTTP ${r.status}`))
+          return
+        }
         try {
-          resolve(JSON.parse(r.response))
+          console.log("parsing");
+          const to_ret = JSON.parse(r.responseText);
+          resolve(to_ret)
+          console.log("done", to_ret.length);
         } catch (e) {
+          console.log(e);
           reject(e)
         }
       }
@@ -184,6 +193,9 @@ html, body {
     const raw = await getJSON(dataUrl)
     const entries = normalize(raw)
 
+    console.log(Object.entries(raw).slice(0, 5))
+    console.log('Raw:', Object.keys(raw).length)
+    console.log('Normalized:', entries.length)
     const svg = d3.select(container)
       .append('svg')
       .style('width', '100%')
@@ -208,9 +220,13 @@ html, body {
       // ===== NEW: build scales via stubs =====
       const xDomain = computeDomain(entries, SCALE.x, X_VALUE, X_SANITIZE)
       const yDomain = computeDomain(entries, SCALE.y, Y_VALUE, Y_SANITIZE)
+      console.log("domain", xDomain, yDomain);
 
       const xScale = makeScale(SCALE.x, xDomain, [0, plotW])
       const yScale = makeScale(SCALE.y, yDomain, [plotH, 0])
+
+      console.log("domain", xScale, yScale);
+
       console.log(plotH)
       // ===== END NEW =====
 
@@ -289,8 +305,8 @@ html, body {
       .map(([sn, d]) => ({
         sn,
         text: String(d?.text ?? ''),
-        x: clamp01(+d?.ITM),
-        y: clamp01(+d?.ITC),
+        x: clamp01(+d?.normalized_ITM),
+        y: clamp01(+d?.normalized_ITC),
         url: String(d?.url ?? '')
       }))
       .filter(d => Number.isFinite(d.x) && Number.isFinite(d.y))
