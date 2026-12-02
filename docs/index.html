@@ -1,6 +1,10 @@
+<!DOCTYPE html>
 
 <html>
 <head>
+
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 
 html, body {
@@ -8,6 +12,7 @@ html, body {
 }
 
 #container {
+  position: relative;
   height: min(100dvh, 100dvw);
   width: min(100dvh, 100dvw);
 }
@@ -31,6 +36,53 @@ html, body {
 }
 
 
+.tooltip-image {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 25%;
+  max-width: 100%;
+  max-height: calc(100dvh - 60px);
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ccc;
+}
+.tooltip-image img {
+  position: absolute;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  box-sizing: border-box;
+  object-fit: contain;
+  visibility: hidden;
+  border: 1px solid rgba(0,0,0,0.12);
+}
+.tooltip-image::after {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 3px solid #ddd;
+  border-top-color: #555;
+  border-radius: 50%;
+  animation: tooltip-spin 0.8s linear infinite;
+}
+.tooltip-image.loaded img { visibility: visible; }
+.tooltip-image.loaded::after { display: none; }
+.tooltip-image.failed::after {
+  content: 'Image unavailable';
+  width: auto;
+  height: auto;
+  border: 0;
+  animation: none;
+  color: #777;
+  font-size: 12px;
+}
+@keyframes tooltip-spin { to { transform: rotate(360deg); } }
 </style>
   <script src="https://d3js.org/d3.v7.min.js"></script>
 </head>
@@ -41,8 +93,8 @@ html, body {
 
 <script>
 (function() {
-  const dataUrl = 'itm-itc-graph-data-1.json'
-  // const dataUrl = 'itm-itc-graph-data.json'
+
+    const dataUrl = 'itm-itc-graph-data-1.json'
   const container = document.getElementById('container')
 
   function getSize() {
@@ -52,18 +104,18 @@ html, body {
 
   const margin = { top: 20, right: 20, bottom: 50, left: 60 }
   const imgSize = 240
-  const r = 4
+  const r = 1
+  const hitRadius = 15
 
-  // ===== SCALE STUBS (edit here) =====
   const SCALE = {
     x: {
-      type: 'linear', // 'linear' | 'log' | 'symlog' | 'pow' | 'sqrt'
-      base: 10,       // for log
-      constant: 1,    // for symlog
-      exponent: 2,    // for pow
+      type: 'linear',
+      base: 10,
+      constant: 1,
+      exponent: 2,
       nice: true,
       clamp: true,
-      domain: { mode: 'extent', fixed: null, padFrac: 0.00 } // mode: 'extent'|'fixed'
+      domain: { mode: 'extent', fixed: null, padFrac: 0.00 }
     },
     y: {
       type: 'pow',
@@ -80,6 +132,8 @@ html, body {
   const Y_VALUE = d => d.y
   const X_SANITIZE = v => v
   const Y_SANITIZE = v => v
+
+  const MAX_PREVIEW_THRESHOLD = 200;
 
   function makeScale(cfg, domain, range) {
     let s
@@ -111,13 +165,13 @@ html, body {
     if (cfg.domain?.mode === 'fixed' && Array.isArray(cfg.domain.fixed)) {
       return cfg.domain.fixed
     }
+
     const vals = entries
       .map(valueFn)
       .map(sanitizeFn)
       .filter(v => Number.isFinite(v))
 
-    let ext = d3.extent(vals)
-    let [lo, hi] = ext
+    let [lo, hi] = d3.extent(vals)
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1]
 
     const padFrac = cfg.domain?.padFrac ?? 0
@@ -126,7 +180,6 @@ html, body {
     lo -= pad
     hi += pad
 
-    // For log: ensure domain strictly > 0
     if (cfg.type === 'log') {
       const eps = 1e-12
       lo = Math.max(lo, eps)
@@ -135,13 +188,6 @@ html, body {
 
     return [lo, hi]
   }
-
-  // Optional tick formatting stubs per scale type
-  function tickFormatFor(cfg) {
-    if (cfg.type === 'log') return d3.format('~g')
-    return d3.format('.1f')
-  }
-  // ===== END SCALE STUBS =====
 
   main().catch(err => {
     console.error(err)
@@ -158,17 +204,17 @@ html, body {
       r.onload = () => {
         progressDiv.remove()
         if (r.status !== 200) {
-          console.log("loaded");
+          console.log("loaded")
           reject(new Error(`HTTP ${r.status}`))
           return
         }
         try {
-          console.log("parsing");
-          const to_ret = JSON.parse(r.responseText);
+          console.log("parsing")
+          const to_ret = JSON.parse(r.responseText)
           resolve(to_ret)
-          console.log("done", to_ret.length);
+          console.log("done", to_ret.length)
         } catch (e) {
-          console.log(e);
+          console.log(e)
           reject(e)
         }
       }
@@ -190,52 +236,294 @@ html, body {
   }
 
   async function main() {
-    const raw = await getJSON(dataUrl)
-    const entries = normalize(raw)
+    const previews = new Map()
+    const previewSize = 48
+    let tooltipTimer = null;
+    const entries = normalize(await getJSON(dataUrl))
+    const xDomain = computeDomain(entries, SCALE.x, X_VALUE, X_SANITIZE)
+    const yDomain = computeDomain(entries, SCALE.y, Y_VALUE, Y_SANITIZE)
 
-    console.log(Object.entries(raw).slice(0, 5))
-    console.log('Raw:', Object.keys(raw).length)
-    console.log('Normalized:', entries.length)
-    const svg = d3.select(container)
-      .append('svg')
-      .style('width', '100%')
-      .style('height', '100%')
-      .style('font-family', 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif')
+    const canvas = d3.select(container).append('canvas')
+      .style('position', 'absolute')
+      .style('touch-action', 'none')
+
+    const ctx = canvas.node().getContext('2d')
+
+    const overlay = d3.select(container).append('canvas')
+      .style('position', 'absolute')
+      .style('pointer-events', 'none')
+
+    const octx = overlay.node().getContext('2d')
+
+    const svg = d3.select(container).append('svg')
+      .style('position', 'absolute')
+      .style('inset', '0')
+      .style('pointer-events', 'none')
+      .style('font-family', 'system-ui, sans-serif')
       .style('font-size', '12px')
-      .attr('preserveAspectRatio', 'none')
 
     const tooltip = createTooltip()
 
-    function render() {
+    let plotW, plotH, dpr, tree, xs, ys
+    let transform = d3.zoomIdentity
+    let frame = null, hovered = null, pinned = false
+
+    const zoom = d3.zoom()
+      .scaleExtent([1, 100])
+      .clickDistance(4)
+      .on('start', () => {
+        if (!pinned) hideTooltip()
+      })
+      .on('zoom', event => {
+        transform = event.transform
+        scheduleDraw()
+      })
+
+    canvas.call(zoom).on('dblclick.zoom', null)
+
+    function scheduleDraw() {
+      if (frame === null) frame = requestAnimationFrame(draw)
+    }
+
+    function drawActive() {
+      octx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      octx.clearRect(0, 0, plotW, plotH)
+
+      if (hovered === null) return
+
+      const { k, x, y } = transform
+      octx.fillStyle = 'blue'
+      octx.fillRect(
+        xs[hovered] * k + x - r,
+        ys[hovered] * k + y - r,
+        2 * r,
+        2 * r
+      )
+    }
+    const miniSize = 160
+
+    const minimap = d3.select('#outer-container').append('canvas')
+      .attr('width', miniSize)
+      .attr('height', miniSize)
+      .style('display', 'none')
+      .style('position', 'fixed')
+      .style('right', '20px')
+      .style('top', '20px')
+      .style('border', '1px solid #ccc')
+      .style('background', 'white')
+
+    const mctx = minimap.node().getContext('2d')
+    const miniBackground = document.createElement('canvas')
+
+    miniBackground.width = miniSize
+    miniBackground.height = miniSize
+
+    function buildMinimap() {
+      const ctx = miniBackground.getContext('2d')
+      ctx.clearRect(0, 0, miniSize, miniSize)
+      ctx.fillStyle = 'rgba(0,0,0,0.15)'
+
+      for (let i = 0; i < xs.length; i++) {
+        ctx.fillRect(
+          xs[i] / plotW * miniSize,
+          ys[i] / plotH * miniSize,
+          1, 1
+        )
+      }
+    }
+
+    function drawMinimap() {
+      const { k, x, y } = transform
+
+      minimap.style('display', k > 1 ? 'block' : 'none')
+      if (k <= 1) return
+
+      const left = -x / k / plotW * miniSize
+      const top = -y / k / plotH * miniSize
+      const size = miniSize / k
+
+      mctx.clearRect(0, 0, miniSize, miniSize)
+      mctx.drawImage(miniBackground, 0, 0)
+
+      mctx.fillStyle = 'rgba(0,100,255,0.12)'
+      mctx.fillRect(left, top, size, size)
+
+      mctx.strokeStyle = '#0064ff'
+      mctx.lineWidth = 1.5
+      mctx.strokeRect(left, top, size, size)
+    }
+
+    function navigateMinimap(event) {
+      const [mx, my] = d3.pointer(event, minimap.node())
+
+      canvas.call(
+        zoom.translateTo,
+        mx / miniSize * plotW,
+        my / miniSize * plotH
+      )
+    }
+
+    minimap
+      .style('cursor', 'crosshair')
+      .style('touch-action', 'none')
+      .call(
+        d3.drag()
+          .on('start drag', navigateMinimap)
+      )
+    // function draw() {
+    //   frame = null
+
+    //   drawActive()
+
+    //   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    //   ctx.clearRect(0, 0, plotW, plotH)
+    //   ctx.fillStyle = 'rgba(0,0,0,0.75)'
+
+    //   const { k, x, y } = transform
+    //   const left = (-x - r) / k
+    //   const right = (plotW - x + r) / k
+    //   const top = (-y - r) / k
+    //   const bottom = (plotH - y + r) / k
+
+    //   if (k === 1) {
+    //     for (let i = 0; i < xs.length; i++) {
+    //       ctx.fillRect(xs[i] - r, ys[i] - r, 2 * r, 2 * r)
+    //     }
+    //     return
+    //   }
+
+    //   tree.visit((node, x0, y0, x1, y1) => {
+    //     if (x0 > right || x1 < left || y0 > bottom || y1 < top) return true
+
+    //     if (!node.length) {
+    //       do {
+    //         const i = node.data
+    //         ctx.fillRect(
+    //           xs[i] * k + x - r,
+    //           ys[i] * k + y - r,
+    //           2 * r,
+    //           2 * r
+    //         )
+    //       } while ((node = node.next))
+    //     }
+
+    //     return false
+    //   })
+    // }
+    function getPreview(i) {
+      if (!previews.has(i)) {
+        const img = new Image()
+        img.onload = scheduleDraw
+        img.src = withSizeParam(entries[i].url, previewSize)
+        previews.set(i, img)
+      }
+      return previews.get(i)
+    }
+
+    function draw() {
+      frame = null
+      drawMinimap()
+      drawActive()
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, plotW, plotH)
+      ctx.fillStyle = 'rgba(0,0,0,0.75)'
+
+      const { k, x, y } = transform
+      const left = -x / k
+      const right = (plotW - x) / k
+      const top = -y / k
+      const bottom = (plotH - y) / k
+      const visible = []
+
+      tree.visit((node, x0, y0, x1, y1) => {
+        if (x0 > right || x1 < left || y0 > bottom || y1 < top)
+          return true
+
+        if (!node.length) {
+          do {
+            const i = node.data
+            if (
+              xs[i] >= left && xs[i] <= right &&
+              ys[i] >= top && ys[i] <= bottom
+            ) {
+              visible.push(i)
+            }
+          } while ((node = node.next))
+        }
+
+        return false
+      })
+
+      const showPreviews = visible.length < MAX_PREVIEW_THRESHOLD
+
+      for (const i of visible) {
+        const px = xs[i] * k + x
+        const py = ys[i] * k + y
+
+        if (showPreviews && entries[i].url) {
+          const img = getPreview(i)
+
+          if (img.complete && img.naturalWidth) {
+            const scale = previewSize / Math.max(
+              img.naturalWidth, img.naturalHeight
+            )
+            const w = img.naturalWidth * scale
+            const h = img.naturalHeight * scale
+
+            ctx.globalAlpha = 0.8
+            ctx.drawImage(img, px - w / 2, py - h / 2, w, h)
+            ctx.globalAlpha = 1
+            continue
+          }
+        }
+
+        ctx.fillRect(px - r, py - r, 2 * r, 2 * r)
+      }
+    }
+    function resizeCanvas(selection) {
+      selection
+        .style('left', `${margin.left}px`)
+        .style('top', `${margin.top}px`)
+        .style('width', `${plotW}px`)
+        .style('height', `${plotH}px`)
+        .attr('width', Math.round(plotW * dpr))
+        .attr('height', Math.round(plotH * dpr))
+    }
+
+    function resize() {
       const { width, height } = getSize()
-      svg.attr('viewBox', `0 0 ${width} ${height}`)
-      svg.selectAll('*').remove()
 
-      const plotW = width - margin.left - margin.right
-      const plotH = height - margin.top - margin.bottom
+      plotW = Math.max(1, width - margin.left - margin.right)
+      plotH = Math.max(1, height - margin.top - margin.bottom)
+      dpr = window.devicePixelRatio || 1
 
-      const g = svg.append('g')
-        .attr('transform', `translate(${margin.left},${margin.top})`)
-
-      // ===== NEW: build scales via stubs =====
-      const xDomain = computeDomain(entries, SCALE.x, X_VALUE, X_SANITIZE)
-      const yDomain = computeDomain(entries, SCALE.y, Y_VALUE, Y_SANITIZE)
-      console.log("domain", xDomain, yDomain);
+      resizeCanvas(canvas)
+      resizeCanvas(overlay)
 
       const xScale = makeScale(SCALE.x, xDomain, [0, plotW])
       const yScale = makeScale(SCALE.y, yDomain, [plotH, 0])
 
-      console.log("domain", xScale, yScale);
+      xs = Float32Array.from(entries, d => xScale(X_SANITIZE(X_VALUE(d))))
+      ys = Float32Array.from(entries, d => (1 - Y_SANITIZE(Y_VALUE(d))) * plotH)
 
-      console.log(plotH)
-      // ===== END NEW =====
+      tree = d3.quadtree()
+        .x(i => xs[i])
+        .y(i => ys[i])
+        .addAll(d3.range(entries.length))
+      buildMinimap()
+      svg.attr('width', width).attr('height', height)
+      svg.selectAll('*').remove()
+
+      const g = svg.append('g')
+        .attr('transform', `translate(${margin.left},${margin.top})`)
 
       g.append('g')
         .attr('transform', `translate(0,${plotH})`)
-        .call(d3.axisBottom(xScale).ticks(10).tickFormat(tickFormatFor(SCALE.x)))
+        .call(d3.axisBottom(xScale).tickFormat(() => ''))
 
       g.append('g')
-        .call(d3.axisLeft(yScale).ticks(10).tickFormat(tickFormatFor(SCALE.y)))
+        .call(d3.axisLeft(yScale).tickFormat(() => ''))
 
       g.append('text')
         .attr('x', plotW / 2)
@@ -250,39 +538,99 @@ html, body {
         .attr('text-anchor', 'middle')
         .text('ITC (text implies image)')
 
-      g.append('rect')
-        .attr('width', plotW)
-        .attr('height', plotH)
-        .attr('fill', 'transparent')
-      
-      g.append('g')
-        .selectAll('circle')
-        .data(entries)
-        .enter()
-        .append('circle')
-        .attr('cx', d => xScale(X_SANITIZE(X_VALUE(d))))
-        .attr('cy', d => {
-          // console.log(Y_VALUE(d), Y_SANITIZE(Y_VALUE(d)));
-          // return yScale(Y_SANITIZE(Y_VALUE(d)));
-          return (1-Y_SANITIZE(Y_VALUE(d))) * plotH;
-        })
-        .attr('r', 1)
-        .attr('opacity', 0.75)
-        .on('mouseenter', (event, d) => {
-          tooltip.style('display', 'block')
-          tooltip.html(renderTooltipHtml(d, imgSize))
-          positionTooltip(tooltip, event)
-        })
-        .on('mousemove', event => positionTooltip(tooltip, event))
-        .on('mouseleave', () => tooltip.style('display', 'none'))
-        .on('click', (event, d) => {
-          const url = `https://tsdr.uspto.gov/#caseNumber=${d.sn}&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch`;
-          window.open(url, '_blank');
-        })
+      const extent = [[0, 0], [plotW, plotH]]
+
+      zoom.extent(extent).translateExtent(extent)
+      canvas.call(zoom.transform, d3.zoomIdentity)
+
+      if (!pinned) hideTooltip()
+
+      scheduleDraw()
     }
 
-    render()
-    window.addEventListener('resize', render)
+    function hit(event) {
+      const [x, y] = transform.invert(d3.pointer(event, canvas.node()))
+      return tree.find(x, y, hitRadius / transform.k) ?? null
+    }
+
+    function hideTooltip() {
+      clearTimeout(tooltipTimer);
+      if (hovered !== null) {
+        hovered = null
+        drawActive()
+      }
+
+      pinned = false
+      tooltip
+        .style('display', 'none')
+        .style('pointer-events', 'none')
+    }
+
+    // function showTooltip(i, event) {
+    //   if (hovered !== i) {
+    //     hovered = i
+    //     tooltip.html(renderTooltipHtml(entries[i], imgSize))
+    //     drawActive()
+    //   }
+
+    //   tooltip.style('display', 'block')
+    //   positionTooltip(tooltip, event)
+    // }
+
+    function showTooltip(i, event) {
+      if (hovered !== i) {
+        clearTimeout(tooltipTimer)
+        hovered = i
+        tooltip.html(renderTooltipHtml(entries[i], imgSize))
+        drawActive()
+
+        tooltipTimer = setTimeout(() => {
+          const img = tooltip.select('img').node()
+          if (img) img.src = img.dataset.src
+        }, 400)
+      }
+
+      tooltip.style('display', 'block')
+      positionTooltip(tooltip, event)
+    }
+
+    canvas.on('pointermove.tooltip', event => {
+      if (pinned || event.buttons || event.pointerType === 'touch') return
+
+      const i = hit(event)
+
+      if (i !== null) showTooltip(i, event)
+      else hideTooltip()
+
+    }).on('pointerleave.tooltip', () => {
+      if (!pinned) hideTooltip()
+
+    }).on('click.tooltip', event => {
+      if (pinned) {
+        hideTooltip()
+        return
+      }
+
+      const i = hit(event)
+      if (i === null) return
+
+      showTooltip(i, event)
+      pinned = true
+      tooltip.style('pointer-events', 'auto')
+    })
+
+    document.addEventListener('click', event => {
+      if (
+        pinned &&
+        !tooltip.node().contains(event.target) &&
+        event.target !== canvas.node()
+      ) {
+        hideTooltip()
+      }
+    })
+
+    resize()
+    new ResizeObserver(resize).observe(container)
   }
 
   function createTooltip() {
@@ -291,7 +639,10 @@ html, body {
       .style('position', 'fixed')
       .style('pointer-events', 'none')
       .style('z-index', '9999')
-      .style('max-width', '420px')
+      .style('max-width', 'min(420px, calc(100dvw - 28px))')
+      .style('max-height', 'calc(100dvh - 28px)')
+      .style('box-sizing', 'border-box')
+      .style('overflow', 'auto')
       .style('display', 'none')
       .style('background', 'rgba(255,255,255,0.98)')
       .style('border', '1px solid rgba(0,0,0,0.2)')
@@ -318,23 +669,25 @@ html, body {
     const itm = format01(d.x)
     const itc = format01(d.y)
     const imgUrl = withSizeParam(d.url, size)
+    const ptoUrl = `https://tsdr.uspto.gov/#caseNumber=${encodeURIComponent(d.sn)}&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch`
 
     return `
       <div style="display:flex; gap:10px; align-items:flex-start;">
-        <div style="flex:0 0 auto;">
-          <img
-            src="${escapeAttr(imgUrl)}"
-            style="max-width:${size}px; max-height:${size}px; border-radius:6px; border:1px solid rgba(0,0,0,0.12);"
-            loading="lazy"
-          />
+        <div class="tooltip-image${imgUrl ? '' : ' failed'}" style="width:${size}px; height:${size}px;">
+          ${imgUrl ? `<img
+            onload="this.parentElement.classList.add('loaded')"
+            onerror="this.parentElement.classList.add('failed')"
+            data-src="${escapeAttr(imgUrl)}"
+            alt=""
+          />` : ''}
         </div>
         <div style="flex:1 1 auto; min-width:0;">
-          <div style="font-weight:600; margin-bottom:6px;">SN: ${safeSn}</div>
-          <div style="margin-bottom:8px; white-space:pre-wrap; overflow-wrap:anywhere;">${safeText}</div>
-          <div style="display:flex; gap:12px;">
-            <div><span style="opacity:0.7;">ITM:</span> ${itm}</div>
-            <div><span style="opacity:0.7;">ITC:</span> ${itc}</div>
-          </div>
+          <div style="font-weight:600; margin-bottom:6px;">Application SN: <a href="${escapeAttr(ptoUrl)}" target="_blank" rel="noopener noreferrer">${safeSn}</a>⿻</div>
+          <!--div style="display:flex; gap:12px;">
+            <div><div style="opacity:0.7;">ITM<br/>(image implies text):</div> ${itm}</div>
+            <div><div style="opacity:0.7;">ITC<br/>(text implies image):</div> ${itc}</div>
+          </div-->
+          <div style="margin-bottom:8px; white-space:pre-wrap; overflow-wrap:anywhere;max-width:80%">Description of Market:<br/><tt>${safeText}</tt></div>
         </div>
       </div>
     `
@@ -346,11 +699,17 @@ html, body {
     const vh = window.innerHeight
 
     const rect = tooltip.node().getBoundingClientRect()
+
     let x = event.clientX + pad
     let y = event.clientY + pad
 
-    if (x + rect.width + pad > vw) x = event.clientX - rect.width - pad
-    if (y + rect.height + pad > vh) y = event.clientY - rect.height - pad
+    if (x + rect.width + pad > vw) {
+      x = event.clientX - rect.width - pad
+    }
+
+    if (y + rect.height + pad > vh) {
+      y = event.clientY - rect.height - pad
+    }
 
     x = clamp(x, pad, vw - rect.width - pad)
     y = clamp(y, pad, vh - rect.height - pad)
