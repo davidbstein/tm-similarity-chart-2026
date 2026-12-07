@@ -94,7 +94,7 @@ html, body {
 <script>
 (function() {
 
-    const dataUrl = 'itm-itc-graph-data-1.json'
+  const dataUrl = 'itm-itc-graph-data-1.json.gz'
   const container = document.getElementById('container')
 
   function getSize() {
@@ -201,7 +201,7 @@ html, body {
       progressDiv.classList.add('progress-div')
       document.body.append(progressDiv)
 
-      r.onload = () => {
+      r.onload = async () => {
         progressDiv.remove()
         if (r.status !== 200) {
           console.log("loaded")
@@ -210,7 +210,10 @@ html, body {
         }
         try {
           console.log("parsing")
-          const to_ret = JSON.parse(r.responseText)
+          const stream = new Blob([r.response])
+            .stream()
+            .pipeThrough(new DecompressionStream('gzip'))
+          const to_ret = await new Response(stream).json()
           resolve(to_ret)
           console.log("done", to_ret.length)
         } catch (e) {
@@ -231,6 +234,7 @@ html, body {
       r.addEventListener('abort', () => reject(new Error('data load aborted')))
 
       r.open('GET', url)
+      r.responseType = 'arraybuffer'
       r.send()
     })
   }
