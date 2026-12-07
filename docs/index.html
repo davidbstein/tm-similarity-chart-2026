@@ -13,6 +13,8 @@ html, body {
 
 #container {
   position: relative;
+  flex-grow: 1;
+
   height: min(100dvh, 100dvw);
   width: min(100dvh, 100dvw);
 }
@@ -83,13 +85,48 @@ html, body {
   font-size: 12px;
 }
 @keyframes tooltip-spin { to { transform: rotate(360deg); } }
+
+#info {
+  max-width: 600px;
+  min-width: 200px;
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+  padding: .5em;
+  padding-right: 2em;
+  position: relative;
+  border: 1px solid #888;
+  background: #fdffbf;
+  margin: 1em;
+}
+
+#info-close {
+  position: absolute;
+  top: .5em;
+  right: .5em;
+  cursor: pointer;
+  border: 1px solid #888;
+  border-radius: 0;
+}
 </style>
   <script src="https://d3js.org/d3.v7.min.js"></script>
 </head>
 <body>
   <div id="outer-container">
+    <div id="info">
+      <div> This is an interactive version of a chart from <a href=https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7268138><i>The Image Problem In Trademark Law</i></a>. An explaination of how to read this chart appears in Part II, Section B of the paper.
+      </div>
+      <div> Pictured are all non-configuration, image-only marks that had an active registration between 1990 and 2023. Note that a small number of configurations are not labeled in the PTO database and may appear in this chart. </div>
+      <div> Scroll to zoom.</div>
+      <div>If there are less than 200 points on the screen, previews of the marks will appear. </div>
+    <button id="info-close"
+  aria-label="Close information"
+  onclick="this.parentElement.remove()">×</button>
+    </div>
     <div id="container"></div>
   </div>
+
 
 <script>
 (function() {
