@@ -79,8 +79,12 @@ html, body {
 
 <script>
 (function() {
-  const dataUrl = 'itm-itc-graph-data-1.json'
+  // const dataUrl = 'itm-itc-graph-data-1.json'
   // const dataUrl = 'itm-itc-graph-data.json'
+  const dataUrl = 'itm-itc-graph-data-1.json.gz'
+  const response = await fetch(dataUrl)
+  const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
+  const data = await new Response(stream).json()
   const container = document.getElementById('container')
 
   function getSize() {
