@@ -561,23 +561,25 @@ html, body {
 
       g.append('g')
         .attr('transform', `translate(0,${plotH})`)
-        .call(d3.axisBottom(xScale).tickFormat(() => ''))
+        .call(d3.axisBottom(xScale).tickValues([]))
 
       g.append('g')
-        .call(d3.axisLeft(yScale).tickFormat(() => ''))
+        .call(d3.axisLeft(yScale).tickValues([]))
 
       g.append('text')
         .attr('x', plotW / 2)
-        .attr('y', plotH + 40)
+        .attr('y', plotH + 30)
         .attr('text-anchor', 'middle')
         .text('ITM (image implies text)')
+        .style('font-size', '20px')
 
       g.append('text')
         .attr('x', -plotH / 2)
-        .attr('y', -45)
+        .attr('y', -25)
         .attr('transform', 'rotate(-90)')
         .attr('text-anchor', 'middle')
         .text('ITC (text implies image)')
+        .style('font-size', '20px')
 
       const extent = [[0, 0], [plotW, plotH]]
 
@@ -680,8 +682,8 @@ html, body {
       .style('position', 'fixed')
       .style('pointer-events', 'none')
       .style('z-index', '9999')
-      .style('max-width', 'min(420px, calc(100dvw - 28px))')
-      .style('max-height', 'calc(100dvh - 28px)')
+      .style('max-width', 'min(420px, calc(100dvw - 48px))')
+      .style('max-height', 'calc(100dvh - 48px)')
       .style('box-sizing', 'border-box')
       .style('overflow', 'auto')
       .style('display', 'none')
